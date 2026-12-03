@@ -27,3 +27,7 @@ dotnet publish src/PulseLog/HeartRateLogger.csproj -c Release -r win-x64 --self-
 ```
 
 The executable will be at `dist/PulseLog.exe`.
+
+## Releases
+
+Each push to `main` builds `PulseLog.exe` with GitHub Actions. When the `<Version>` in `src/PulseLog/HeartRateLogger.csproj` has no release yet, the workflow publishes release `v<Version>` with the executable, the commits since the previous release, and the SHA-256 checksum. To ship a new release, raise `<Version>` and push to `main`.

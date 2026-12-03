@@ -1,37 +1,75 @@
 name: Build Windows release
 
+# Every push to main builds PulseLog.exe. When <Version> in the project file
+# has no release yet, the workflow publishes one as v<Version> with the
+# executable and its SHA-256 attached. Bump <Version> to ship a new release.
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
-    inputs:
-      release_tag:
-        description: Tag of an existing draft release
-        required: true
-        type: string
+
+concurrency:
+  group: windows-release
+  cancel-in-progress: false
 
 jobs:
-  build-and-upload:
+  build-and-release:
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.428'
+      - name: Read version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(grep -oP '(?<=<Version>)[^<]+' src/PulseLog/HeartRateLogger.csproj)
+          if [[ -z "$version" ]]; then
+            echo "Could not read <Version> from the project file."
+            exit 1
+          fi
+          tag="v$version"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view --repo "$GITHUB_REPOSITORY" -- "$tag" > /dev/null 2>&1; then
+            echo "Release $tag already exists. Building without publishing."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Build standalone Windows x64 executable
         run: >
           dotnet publish src/PulseLog/HeartRateLogger.csproj
           -c Release -r win-x64 --self-contained true
           -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
           -p:EnableCompressionInSingleFile=true -p:DebugType=embedded -o dist
-      - name: Attach executable to the draft release
+      - name: Publish release
+        if: steps.version.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          is_draft=$(gh release view --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft -- "$RELEASE_TAG")
-          if [[ "$is_draft" != true ]]; then
-            echo "Create a draft release before attaching the executable."
-            exit 1
-          fi
-          gh release upload --repo "$GITHUB_REPOSITORY" -- "$RELEASE_TAG" dist/PulseLog.exe
+          previous=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName 2>/dev/null || true)
+          range=${previous:+$previous..}HEAD
+          checksum=$(sha256sum dist/PulseLog.exe | cut -d ' ' -f 1)
+          {
+            echo "## Changes"
+            echo
+            git log --no-merges --format='- %s' "$range"
+            echo
+            echo "**SHA-256**"
+            echo
+            echo '```'
+            echo "$checksum"
+            echo '```'
+          } > release-notes.md
+          gh release create --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Pulse Log $VERSION" --notes-file release-notes.md \
+            -- "$TAG" dist/PulseLog.exe
