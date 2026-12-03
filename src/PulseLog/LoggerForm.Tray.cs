@@ -20,7 +20,7 @@ internal sealed partial class LoggerForm
         _trayRecording = new ToolStripMenuItem("Pause recording", null, (_, _) => ToggleRecording());
         var exit = new ToolStripMenuItem("Exit Pulse Log", null, (_, _) => ExitFromTray());
         _trayMenu = new ContextMenuStrip { ShowImageMargin = false };
-        _trayMenu.Items.AddRange([open, _trayRecording, new ToolStripSeparator(), exit]);
+        _trayMenu.Items.AddRange(new ToolStripItem[] { open, _trayRecording, new ToolStripSeparator(), exit });
         _trayMenu.Opening += (_, _) => RefreshTray();
 
         _trayIcon = new NotifyIcon
@@ -64,7 +64,7 @@ internal sealed partial class LoggerForm
         }
 
         recording.Enabled = _activeLog is not null && !_closing;
-        recording.Text = _recordingPaused ? "Resume recording" : "Pause recording";
+        recording.Text = RecordingActionText;
         icon.Text = recording.Enabled
             ? _recordingPaused ? "Pulse Log · Recording paused" : "Pulse Log · Recording"
             : "Pulse Log";

@@ -246,9 +246,33 @@ public sealed class HeartRateMonitorClient : IDisposable
         }
     }
 
-    public void Disconnect() => ReleaseConnection(disposeClient: false);
+    public void Dispose()
+    {
+        CancellationTokenSource? pending;
+        MonitorConnection? active;
+        lock (gate)
+        {
+            disposed = true;
+            pending = pendingConnection;
+            pendingConnection = null;
+            startingConnection = null;
+            active = connection;
+            connection = null;
+        }
 
-    public void Dispose() => ReleaseConnection(disposeClient: true);
+        try
+        {
+            pending?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // The connection attempt completed before its cancellation was delivered.
+        }
+        finally
+        {
+            active?.Dispose();
+        }
+    }
 
     internal static bool TryParseMeasurement(ReadOnlySpan<byte> packet, DateTimeOffset timestamp, out HeartRateReading reading)
     {
@@ -414,34 +438,6 @@ public sealed class HeartRateMonitorClient : IDisposable
         token.ThrowIfCancellationRequested();
         if (!ReferenceEquals(pendingConnection, attempt))
             throw new OperationCanceledException("The connection was canceled.", token);
-    }
-
-    private void ReleaseConnection(bool disposeClient)
-    {
-        CancellationTokenSource? pending;
-        MonitorConnection? active;
-        lock (gate)
-        {
-            disposed |= disposeClient;
-            pending = pendingConnection;
-            pendingConnection = null;
-            startingConnection = null;
-            active = connection;
-            connection = null;
-        }
-
-        try
-        {
-            pending?.Cancel();
-        }
-        catch (ObjectDisposedException)
-        {
-            // The connection attempt completed before its cancellation was delivered.
-        }
-        finally
-        {
-            active?.Dispose();
-        }
     }
 
     private void OnReading(MonitorConnection source, GattValueChangedEventArgs args)

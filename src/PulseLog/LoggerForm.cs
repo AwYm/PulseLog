@@ -8,6 +8,7 @@ internal sealed partial class LoggerForm : Form
 {
     private const int ImmersiveDarkModeAttribute = 20;
     private const int SettingToggleWidth = 112;
+    private const string NoValue = "—";
 
     private static readonly ThemePalette DarkPalette = new(
         Canvas: Color.FromArgb(17, 25, 23),
@@ -78,6 +79,7 @@ internal sealed partial class LoggerForm : Form
     private int _maxBpm;
     private double _meanBpm;
     private bool DarkMode => _themeToggle.Checked;
+    private string RecordingActionText => _recordingPaused ? "Resume recording" : "Pause recording";
     private ThemePalette Palette => DarkMode ? DarkPalette : LightPalette;
 
     internal LoggerForm()
@@ -115,20 +117,7 @@ internal sealed partial class LoggerForm : Form
         Controls.Add(layout);
         InitializeTray();
         _closeToTray.Checked = TrayPreference.Load();
-        _closeToTray.CheckedChanged += (_, _) =>
-        {
-            StyleSettingToggle(_closeToTray);
-            try
-            {
-                TrayPreference.Save(_closeToTray.Checked);
-                SetStatus(_settingsStatus, string.Empty, error: false);
-            }
-            catch (Exception error) when (IsFileError(error))
-            {
-                SetStatus(_settingsStatus, $"Could not save Close to tray. {DescribeStorageError(error)}", error: true);
-            }
-        };
-
+        _closeToTray.CheckedChanged += (_, _) => SaveCloseToTray();
         _themeToggle.CheckedChanged += (_, _) => ApplyTheme();
         _scan.Click += async (_, _) => await ScanAsync();
         _connect.Click += async (_, _) =>
@@ -152,6 +141,20 @@ internal sealed partial class LoggerForm : Form
         UpdateStatsValues();
         UpdateButtons();
         ApplyTheme();
+    }
+
+    private void SaveCloseToTray()
+    {
+        StyleSettingToggle(_closeToTray);
+        try
+        {
+            TrayPreference.Save(_closeToTray.Checked);
+            SetStatus(_settingsStatus, string.Empty, error: false);
+        }
+        catch (Exception error) when (IsFileError(error))
+        {
+            SetStatus(_settingsStatus, $"Could not save Close to tray. {DescribeStorageError(error)}", error: true);
+        }
     }
 
     private Control BuildHeader()
@@ -548,7 +551,7 @@ internal sealed partial class LoggerForm : Form
 
             _lastLog = _activeLog;
             _connectedName = monitor.Name;
-            ShowMonitorConnected(monitor.Name);
+            ShowMonitorConnected();
             _recordingPaused = false;
             _hasLiveReading = false;
             _sampleCount = 0;
@@ -695,7 +698,7 @@ internal sealed partial class LoggerForm : Form
         }
         catch (Exception fileError) when (IsFileError(fileError))
         {
-            SetFileStatus($"Could not finish saving the session. {fileError.Message}", error: true);
+            SetFileStatus($"Could not finish saving the session. {DescribeStorageError(fileError)}", error: true);
         }
 
         SetDeviceStatus(message, error);
@@ -774,9 +777,10 @@ internal sealed partial class LoggerForm : Form
 
     private void UpdateStatsValues()
     {
-        _minimum.Text = _sampleCount == 0 ? "—" : _minBpm.ToString(CultureInfo.CurrentCulture);
-        _maximum.Text = _sampleCount == 0 ? "—" : _maxBpm.ToString(CultureInfo.CurrentCulture);
-        _average.Text = _sampleCount == 0 ? "—" : _meanBpm.ToString("0.0", CultureInfo.CurrentCulture);
+        var culture = CultureInfo.CurrentCulture;
+        _minimum.Text = _sampleCount == 0 ? NoValue : _minBpm.ToString(culture);
+        _maximum.Text = _sampleCount == 0 ? NoValue : _maxBpm.ToString(culture);
+        _average.Text = _sampleCount == 0 ? NoValue : _meanBpm.ToString("0.0", culture);
     }
 
     private void UpdateButtons()
@@ -788,7 +792,7 @@ internal sealed partial class LoggerForm : Form
         _connect.Enabled = !_scanning && !_connecting && (active || _devices.SelectedItem is not null);
         _connect.Text = active ? "Disconnect" : _connecting ? "Connecting…" : "Connect";
         _recording.Enabled = active;
-        _recording.Text = _recordingPaused ? "Resume recording" : "Pause recording";
+        _recording.Text = RecordingActionText;
         _export.Enabled = _lastLog is not null && _sampleCount > 0 && !_exporting;
         ApplyButtonTheme();
         RefreshTray();
@@ -961,7 +965,8 @@ internal sealed partial class LoggerForm : Form
         if (IsHandleCreated)
         {
             var enabled = DarkMode ? 1 : 0;
-            DwmSetWindowAttribute(Handle, ImmersiveDarkModeAttribute, ref enabled, sizeof(int));
+            // Best effort: older Windows builds ignore this attribute and keep the default title bar.
+            _ = DwmSetWindowAttribute(Handle, ImmersiveDarkModeAttribute, ref enabled, sizeof(int));
         }
     }
 

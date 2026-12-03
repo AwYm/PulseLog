@@ -4,9 +4,7 @@ namespace HeartRateLogger;
 
 internal sealed partial class LoggerForm
 {
-    private const string MissingMonitorValue = "—";
     private MonitorLabels? _monitorDetails;
-    private string? _monitorName;
 
     private sealed record MonitorLabels(Label Status, Label HeartRate, Label Contact, Label Energy, Label RrInterval);
 
@@ -42,7 +40,7 @@ internal sealed partial class LoggerForm
 
         Label AddMonitorTile(int column, string caption, string controlName)
         {
-            var value = MakeLabel(15, FontStyle.Bold, MissingMonitorValue);
+            var value = MakeLabel(15, FontStyle.Bold, NoValue);
             value.Name = controlName;
             var tile = BuildStat(caption, value);
             value.AccessibleName = caption;
@@ -51,19 +49,18 @@ internal sealed partial class LoggerForm
         }
     }
 
-    private void ShowMonitorConnected(string name)
+    private void ShowMonitorConnected()
     {
         ClearMonitorDetails();
-        _monitorName = name;
         if (_monitorDetails is { } details)
         {
-            details.Status.Text = $"Connected to {name}. Waiting for a reading…";
+            details.Status.Text = $"Connected to {_connectedName}. Waiting for a reading…";
         }
     }
 
     private void UpdateMonitorDetails(HeartRateReading reading)
     {
-        if (_monitorDetails is not { } details || _monitorName is not { } name)
+        if (_monitorDetails is not { } details || _connectedName is not { } name)
         {
             return;
         }
@@ -87,14 +84,13 @@ internal sealed partial class LoggerForm
 
     private void ClearMonitorDetails()
     {
-        _monitorName = null;
         if (_monitorDetails is { } details)
         {
             details.Status.Text = "No heart rate monitor connected.";
-            details.HeartRate.Text = MissingMonitorValue;
-            details.Contact.Text = MissingMonitorValue;
-            details.Energy.Text = MissingMonitorValue;
-            details.RrInterval.Text = MissingMonitorValue;
+            details.HeartRate.Text = NoValue;
+            details.Contact.Text = NoValue;
+            details.Energy.Text = NoValue;
+            details.RrInterval.Text = NoValue;
         }
     }
 }
